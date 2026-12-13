@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ev Savunması - Zombi Kuşatması</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #0b0e14;
+      color: #e6edf3;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+    #game-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 1000px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+    }
+    #hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #141923;
+      border: 1px solid #263042;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .stat { display: flex; align-items: center; gap: 6px; }
+    .hp-bar-bg {
+      width: 140px;
+      height: 12px;
+      background: #252c3a;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid #364154;
+    }
+    #hp-bar-fill {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #2ea043, #3fb950);
+      transition: width 0.15s ease;
+    }
+    #canvas-container {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #0d1117;
+      border: 2px solid #263042;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+    #shop {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+    }
+    .shop-btn {
+      background: #161c28;
+      border: 1px solid #2b364a;
+      color: #e6edf3;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      transition: transform 0.08s, border-color 0.15s, background 0.15s;
+      font-family: inherit;
+    }
+    .shop-btn:hover:not(:disabled) {
+      background: #1e2636;
+      border-color: #58a6ff;
+      transform: translateY(-1px);
+    }
+    .shop-btn:active:not(:disabled) { transform: translateY(0); }
+    .shop-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .shop-title { font-size: 13px; font-weight: 700; }
+    .shop-cost { font-size: 12px; color: #f2cc60; font-weight: 600; }
+    .weapons {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .weapon-pill {
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: #1f2735;
+      border: 1px solid #303b4f;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .weapon-pill.active {
+      background: #1f6feb;
+      border-color: #58a6ff;
+      color: #fff;
+    }
+    #overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(11, 14, 20, 0.86);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      text-align: center;
+      padding: 20px;
+      z-index: 10;
+    }
+    #overlay.hidden { display: none; }
+    #overlay h1 { font-size: 34px; color: #ff7b72; letter-spacing: 0.5px; }
+    #overlay p { color: #9da7b3; max-width: 460px; line-height: 1.5; font-size: 15px; }
+    #start-btn {
+      background: #238636;
+      color: #fff;
+      border: none;
+      padding: 12px 28px;
+      font-size: 16px;
+      font-weight: 700;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    #start-btn:hover { background: #2ea043; }
+  </style>
+</head>
+<body>
+  <div id="game-wrapper">
+    <div id="hud">
+      <div class="stat">
+        🏠 Ev Canı:
+        <div class="hp-bar-bg"><div id="hp-bar-fill"></div></div>
+        <span id="hp-text">100/100</span>
+      </div>
+      <div class="stat">🌊 Dalga: <span id="wave-text">1</span></div>
+      <div class="stat">🪙 Altın: <span id="coin-text" style="color:#f2cc60">0</span></div>
+      <div class="stat">💀 Skor: <span id="score-text">0</span></div>
+      <div class="weapons">
+        <span class="weapon-pill active" data-w="0">[1] Tabanca</span>
+        <span class="weapon-pill" data-w="1">[2] Pompalı</span>
+        <span class="weapon-pill" data-w="2">[3] Tarama</span>
+        <span class="weapon-pill" id="mute-btn">🔊 Ses</span>
+      </div>
+    </div>
+
+    <div id="canvas-container">
+      <canvas id="game" width="960" height="540"></canvas>
+      <div id="overlay">
+        <h1 id="overlay-title">🧟 Ev Savunması</h1>
+        <p id="overlay-desc">
+          Zombiler sağdan evine doğru geliyor! Fare ile nişan al ve tıkla (veya basılı tut) ateş et.
+          <b>1-2-3</b> tuşlarıyla silah değiştir, <b>Q</b> ile el bombası at. Altın toplayıp savunmanı güçlendir!
+        </p>
+        <button id="start-btn">Oyuna Başla</button>
+      </div>
+    </div>
+
+    <div id="shop">
+      <button class="shop-btn" id="btn-repair">
+        <span class="shop-title">🔧 Evi Tamir Et (+35 HP)</span>
+        <span class="shop-cost">🪙 25 Altın</span>
+      </button>
+      <button class="shop-btn" id="btn-dmg">
+        <span class="shop-title">💥 Hasar Artır (Sv. <span id="lvl-dmg">1</span>)</span>
+        <span class="shop-cost">🪙 <span id="cost-dmg">30</span> Altın</span>
+      </button>
+      <button class="shop-btn" id="btn-rate">
+        <span class="shop-title">⚡ Atış Hızı (Sv. <span id="lvl-rate">1</span>)</span>
+        <span class="shop-cost">🪙 <span id="cost-rate">35</span> Altın</span>
+      </button>
+      <button class="shop-btn" id="btn-turret">
+        <span class="shop-title">🤖 Otomatik Taret (<span id="lvl-turret">0</span>/3)</span>
+        <span class="shop-cost">🪙 <span id="cost-turret">80</span> Altın</span>
+      </button>
+      <button class="shop-btn" id="btn-spikes">
+        <span class="shop-title">🛡️ Dikenli Barikat (<span id="lvl-spikes">0</span>/3)</span>
+        <span class="shop-cost">🪙 <span id="cost-spikes">60</span> Altın</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    const GROUND_Y = H - 70;
+    const HOUSE_X = 125;
+
+    // UI Elements
+    const hpBar = document.getElementById('hp-bar-fill');
+    const hpText = document.getElementById('hp-text');
+    const waveText = document.getElementById('wave-text');
+    const coinText = document.getElementById('coin-text');
+    const scoreText = document.getElementById('score-text');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlayDesc = document.getElementById('overlay-desc');
+    const startBtn = document.getElementById('start-btn');
+    const muteBtn = document.getElementById('mute-btn');
+
+    // Simple WebAudio Synth
+    let audioCtx = null;
+    let muted = false;
+    function playSound(freq, type = 'square', dur = 0.06, vol = 0.06) {
+      if (muted) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch {}
+    }
+
+    muteBtn.onclick = () => {
+      muted = !muted;
+      muteBtn.textContent = muted ? '🔇 Sessiz' : '🔊 Ses';
+    };
+
+    const weapons = [
+      { name: 'Tabanca', rate: 260, dmg: 22, speed: 13, spread: 0.03, pellets: 1, color: '#ffd166' },
+      { name: 'Pompalı', rate: 650, dmg: 16, speed: 12, spread: 0.22, pellets: 5, color: '#ff9f1c' },
+      { name: 'Tarama', rate: 105, dmg: 11, speed: 15, spread: 0.08, pellets: 1, color: '#4cc9f0' }
+    ];
+
+    let state = {};
+    const mouse = { x: W / 2, y: H / 2, down: false };
+
+    function resetGame() {
+      state = {
+        running: true,
+        hp: 100,
+        maxHp: 100,
+        coins: 40,
+        score: 0,
+        wave: 1,
+        waveKills: 0,
+        waveTarget: 8,
+        weaponIdx: 0,
+        lastShot: 0,
+        lastGrenade: 0,
+        dmgLvl: 1,
+        rateLvl: 1,
+        turrets: 0,
+        turretTimer: 0,
+        spikes: 0,
+        shake: 0,
+        bullets: [],
+        zombies: [],
+        particles: [],
+        texts: [],
+        grenades: [],
+        spawnTimer: 0,
+        stars: Array.from({ length: 45 }, () => ({
+          x: Math.random() * W,
+          y: Math.random() * (GROUND_Y - 80),
+          r: Math.random() * 1.6 + 0.5
+        }))
+      };
+      selectWeapon(0);
+      updateHUD();
+      overlay.classList.add('hidden');
+    }
+
+    function selectWeapon(idx) {
+      state.weaponIdx = idx;
+      document.querySelectorAll('.weapon-pill[data-w]').forEach(el => {
+        el.classList.toggle('active', Number(el.dataset.w) === idx);
+      });
+    }
+
+    document.querySelectorAll('.weapon-pill[data-w]').forEach(el => {
+      el.onclick = () => selectWeapon(Number(el.dataset.w));
+    });
+
+    window.addEventListener('keydown', e => {
+      if (!state.running) return;
+      if (e.key === '1') selectWeapon(0);
+      if (e.key === '2') selectWeapon(1);
+      if (e.key === '3') selectWeapon(2);
+      if (e.key.toLowerCase() === 'q') throwGrenade();
+    });
+
+    canvas.addEventListener('mousemove', e => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = (e.clientX - rect.left) * (W / rect.width);
+      mouse.y = (e.clientY - rect.top) * (H / rect.height);
+    });
+    canvas.addEventListener('mousedown', () => { mouse.down = true; });
+    window.addEventListener('mouseup', () => { mouse.down = false; });
+
+    function throwGrenade() {
+      const now = performance.now();
+      if (now - state.lastGrenade < 4500) return;
+      state.lastGrenade = now;
+      const startX = HOUSE_X + 10;
+      const startY = GROUND_Y - 55;
+      const dx = Math.max(120, mouse.x - startX);
+      state.grenades.push({
+        x: startX,
+        y: startY,
+        vx: dx / 38,
+        vy: -9,
+        life: 45
+      });
+      playSound(240, 'triangle', 0.12, 0.08);
+    }
+
+    function shoot(now) {
+      const w = weapons[state.weaponIdx];
+      const rate = w.rate * Math.pow(0.88, state.rateLvl - 1);
+      if (now - state.lastShot < rate) return;
+      state.lastShot = now;
+
+      const gunX = HOUSE_X + 12;
+      const gunY = GROUND_Y - 48;
+      const baseAngle = Math.atan2(mouse.y - gunY, mouse.x - gunX);
+      const dmgMult = 1 + (state.dmgLvl - 1) * 0.25;
+
+      for (let i = 0; i < w.pellets; i++) {
+        const a = baseAngle + (Math.random() - 0.5) * w.spread;
+        state.bullets.push({
+          x: gunX,
+          y: gunY,
+          vx: Math.cos(a) * w.speed,
+          vy: Math.sin(a) * w.speed,
+          dmg: Math.round(w.dmg * dmgMult),
+          color: w.color
+        });
+      }
+      playSound(state.weaponIdx === 1 ? 130 : 320, 'square', 0.05, 0.05);
+    }
+
+    function spawnZombie() {
+      const r = Math.random();
+      let type = 'normal';
+      if (state.wave >= 2 && r > 0.72) type = 'runner';
+      if (state.wave >= 3 && r > 0.88) type = 'brute';
+
+      const hpScale = 1 + (state.wave - 1) * 0.22;
+      const cfg = {
+        normal: { hp: 45 * hpScale, speed: 1.05 + state.wave * 0.04, w: 28, h: 48, color: '#3fb950', reward: 8 },
+        runner: { hp: 28 * hpScale, speed: 2.15 + state.wave * 0.05, w: 24, h: 42, color: '#f0883e', reward: 11 },
+        brute:  { hp: 135 * hpScale, speed: 0.68 + state.wave * 0.02, w: 38, h: 62, color: '#a371f7', reward: 22 }
+      }[type];
+
+      state.zombies.push({
+        x: W + 30,
+        y: GROUND_Y - cfg.h,
+        w: cfg.w,
+        h: cfg.h,
+        hp: cfg.hp,
+        maxHp: cfg.hp,
+        speed: cfg.speed,
+        color: cfg.color,
+        reward: cfg.reward,
+        atkCd: 0
+      });
+    }
+
+    function addParticles(x, y, color, count = 8) {
+      for (let i = 0; i < count; i++) {
+        state.particles.push({
+          x, y,
+          vx: (Math.random() - 0.5) * 6,
+          vy: (Math.random() - 0.7) * 6,
+          life: 24 + Math.random() * 14,
+          color
+        });
+      }
+    }
+
+    function addText(x, y, str, color = '#fff') {
+      state.texts.push({ x, y, str, color, life: 36 });
+    }
+
+    function updateHUD() {
+      const pct = Math.max(0, (state.hp / state.maxHp) * 100);
+      hpBar.style.width = pct + '%';
+      hpBar.style.background = pct > 40 ? 'linear-gradient(90deg,#2ea043,#3fb950)' : 'linear-gradient(90deg,#da3633,#f85149)';
+      hpText.textContent = `${Math.ceil(state.hp)}/${state.maxHp}`;
+      waveText.textContent = state.wave;
+      coinText.textContent = state.coins;
+      scoreText.textContent = state.score;
+
+      const dmgCost = 30 + (state.dmgLvl - 1) * 25;
+      const rateCost = 35 + (state.rateLvl - 1) * 25;
+      const turretCost = 80 + state.turrets * 70;
+      const spikeCost = 60 + state.spikes * 50;
+
+      document.getElementById('lvl-dmg').textContent = state.dmgLvl;
+      document.getElementById('cost-dmg').textContent = dmgCost;
+      document.getElementById('lvl-rate').textContent = state.rateLvl;
+      document.getElementById('cost-rate').textContent = rateCost;
+      document.getElementById('lvl-turret').textContent = state.turrets;
+      document.getElementById('cost-turret').textContent = turretCost;
+      document.getElementById('lvl-spikes').textContent = state.spikes;
+      document.getElementById('cost-spikes').textContent = spikeCost;
+
+      document.getElementById('btn-repair').disabled = state.coins < 25 || state.hp >= state.maxHp;
+      document.getElementById('btn-dmg').disabled = state.coins < dmgCost;
+      document.getElementById('btn-rate').disabled = state.coins < rateCost;
+      document.getElementById('btn-turret').disabled = state.coins < turretCost || state.turrets >= 3;
+      document.getElementById('btn-spikes').disabled = state.coins < spikeCost || state.spikes >= 3;
+    }
+
+    // Shop actions
+    document.getElementById('btn-repair').onclick = () => {
+      if (state.coins >= 25 && state.hp < state.maxHp) {
+        state.coins -= 25;
+        state.hp = Math.min(state.maxHp, state.hp + 35);
+        playSound(520, 'sine', 0.12, 0.08);
+        updateHUD();
+      }
+    };
+    document.getElementById('btn-dmg').onclick = () => {
+      const cost = 30 + (state.dmgLvl - 1) * 25;
+      if (state.coins >= cost) {
+        state.coins -= cost;
+        state.dmgLvl++;
+        playSound(600, 'sine', 0.12, 0.08);
+        updateHUD();
+      }
+    };
+    document.getElementById('btn-rate').onclick = () => {
+      const cost = 35 + (state.rateLvl - 1) * 25;
+      if (state.coins >= cost) {
+        state.coins -= cost;
+        state.rateLvl++;
+        playSound(640, 'sine', 0.12, 0.08);
+        updateHUD();
+      }
+    };
+    document.getElementById('btn-turret').onclick = () => {
+      const cost = 80 + state.turrets * 70;
+      if (state.coins >= cost && state.turrets < 3) {
+        state.coins -= cost;
+        state.turrets++;
+        playSound(700, 'triangle', 0.15, 0.08);
+        updateHUD();
+      }
+    };
+    document.getElementById('btn-spikes').onclick = () => {
+      const cost = 60 + state.spikes * 50;
+      if (state.coins >= cost && state.spikes < 3) {
+        state.coins -= cost;
+        state.spikes++;
+        playSound(450, 'triangle', 0.15, 0.08);
+        updateHUD();
+      }
+    };
+
+    function update(now) {
+      if (!state.running) return;
+
+      if (mouse.down) shoot(now);
+
+      // Spawn zombies
+      state.spawnTimer++;
+      const spawnInterval = Math.max(26, 95 - state.wave * 7);
+      if (state.spawnTimer >= spawnInterval) {
+        state.spawnTimer = 0;
+        spawnZombie();
+      }
+
+      // Auto-turrets
+      if (state.turrets > 0 && state.zombies.length > 0) {
+        state.turretTimer++;
+        const cd = Math.max(14, 38 - state.turrets * 8);
+        if (state.turretTimer >= cd) {
+          state.turretTimer = 0;
+          const target = state.zombies[0];
+          const tx = HOUSE_X - 10;
+          const ty = GROUND_Y - 105;
+          const a = Math.atan2(target.y + target.h / 2 - ty, target.x - tx);
+          state.bullets.push({
+            x: tx, y: ty,
+            vx: Math.cos(a) * 14,
+            vy: Math.sin(a) * 14,
+            dmg: 14,
+            color: '#79c0ff'
+          });
+        }
+      }
+
+      // Bullets
+      for (let i = state.bullets.length - 1; i >= 0; i--) {
+        const b = state.bullets[i];
+        b.x += b.vx;
+        b.y += b.vy;
+        if (b.x < 0 || b.x > W || b.y < 0 || b.y > GROUND_Y) {
+          state.bullets.splice(i, 1);
+          continue;
+        }
+        for (let j = state.zombies.length - 1; j >= 0; j--) {
+          const z = state.zombies[j];
+          if (b.x >= z.x && b.x <= z.x + z.w && b.y >= z.y && b.y <= z.y + z.h) {
+            z.hp -= b.dmg;
+            addParticles(b.x, b.y, z.color, 5);
+            addText(z.x + z.w / 2, z.y - 6, `-${b.dmg}`, '#ff7b72');
+            state.bullets.splice(i, 1);
+            if (z.hp <= 0) {
+              state.coins += z.reward;
+              state.score += z.reward * 10;
+              state.waveKills++;
+              addParticles(z.x + z.w / 2, z.y + z.h / 2, z.color, 14);
+              addText(z.x, z.y - 18, `+${z.reward}🪙`, '#f2cc60');
+              state.zombies.splice(j, 1);
+              if (state.waveKills >= state.waveTarget) {
+                state.wave++;
+                state.waveKills = 0;
+                state.waveTarget = Math.round(state.waveTarget * 1.35);
+                addText(W / 2, 120, `🌊 DALGA ${state.wave}!`, '#58a6ff');
+              }
+              updateHUD();
+            }
+            break;
+          }
+        }
+      }
+
+      // Grenades
+      for (let i = state.grenades.length - 1; i >= 0; i--) {
+        const g = state.grenades[i];
+        g.x += g.vx;
+        g.y += g.vy;
+        g.vy += 0.42;
+        g.life--;
+        if (g.y >= GROUND_Y - 6 || g.life <= 0) {
+          state.shake = 12;
+          addParticles(g.x, GROUND_Y - 10, '#ff7b72', 24);
+          playSound(90, 'sawtooth', 0.2, 0.12);
+          for (let j = state.zombies.length - 1; j >= 0; j--) {
+            const z = state.zombies[j];
+            if (Math.hypot(z.x + z.w / 2 - g.x, z.y + z.h / 2 - GROUND_Y) < 120) {
+              z.hp -= 110;
+              if (z.hp <= 0) {
+                state.coins += z.reward;
+                state.score += z.reward * 10;
+                state.zombies.splice(j, 1);
+              }
+            }
+          }
+          state.grenades.splice(i, 1);
+          updateHUD();
+        }
+      }
+
+      // Zombies
+      const barricadeX = HOUSE_X + 16;
+      for (let i = state.zombies.length - 1; i >= 0; i--) {
+        const z = state.zombies[i];
+        if (z.x > barricadeX) {
+          z.x -= z.speed;
+        } else {
+          z.atkCd++;
+          if (z.atkCd >= 42) {
+            z.atkCd = 0;
+            state.hp -= 7;
+            state.shake = 6;
+            if (state.spikes > 0) {
+              z.hp -= state.spikes * 10;
+              addParticles(z.x, z.y + z.h / 2, '#d2a8ff', 4);
+              if (z.hp <= 0) {
+                state.coins += z.reward;
+                state.score += z.reward * 10;
+                state.zombies.splice(i, 1);
+              }
+            }
+            updateHUD();
+            if (state.hp <= 0) {
+              gameOver();
+              return;
+            }
+          }
+        }
+      }
+
+      // Particles & texts
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.2;
+        p.life--;
+        if (p.life <= 0) state.particles.splice(i, 1);
+      }
+      for (let i = state.texts.length - 1; i >= 0; i--) {
+        const t = state.texts[i];
+        t.y -= 0.8;
+        t.life--;
+        if (t.life <= 0) state.texts.splice(i, 1);
+      }
+      if (state.shake > 0) state.shake *= 0.85;
+    }
+
+    function gameOver() {
+      state.running = false;
+      overlayTitle.textContent = '💀 Ev Yıkıldı!';
+      overlayDesc.innerHTML = `Dalga <b>${state.wave}</b> seviyesine ulaştın ve <b>${state.score}</b> skor topladın!`;
+      startBtn.textContent = 'Tekrar Oyna';
+      overlay.classList.remove('hidden');
+    }
+
+    function draw() {
+      ctx.save();
+      if (state.shake > 0.5) {
+        ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+      }
+
+      // Sky
+      ctx.fillStyle = '#0d1117';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#c9d1d9';
+      for (const s of state.stars || []) {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Moon
+      ctx.fillStyle = '#f2cc60';
+      ctx.beginPath();
+      ctx.arc(W - 95, 75, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ground
+      ctx.fillStyle = '#1b2e1e';
+      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+      ctx.fillStyle = '#2ea043';
+      ctx.fillRect(0, GROUND_Y, W, 4);
+
+      // House
+      ctx.fillStyle = '#30363d';
+      ctx.fillRect(20, GROUND_Y - 120, 105, 120);
+      // Roof
+      ctx.fillStyle = '#8b2635';
+      ctx.beginPath();
+      ctx.moveTo(10, GROUND_Y - 120);
+      ctx.lineTo(72, GROUND_Y - 170);
+      ctx.lineTo(135, GROUND_Y - 120);
+      ctx.closePath();
+      ctx.fill();
+      // Window
+      ctx.fillStyle = '#f2cc60';
+      ctx.fillRect(42, GROUND_Y - 90, 28, 28);
+      // Spikes
+      if (state.spikes > 0) {
+        ctx.fillStyle = '#8b949e';
+        for (let k = 0; k < state.spikes * 2; k++) {
+          ctx.beginPath();
+          ctx.moveTo(HOUSE_X + 6, GROUND_Y - 10 - k * 14);
+          ctx.lineTo(HOUSE_X + 20, GROUND_Y - 17 - k * 14);
+          ctx.lineTo(HOUSE_X + 6, GROUND_Y - 24 - k * 14);
+          ctx.fill();
+        }
+      }
+      // Turret on roof
+      if (state.turrets > 0) {
+        ctx.fillStyle = '#79c0ff';
+        ctx.fillRect(HOUSE_X - 22, GROUND_Y - 115, 20, 14);
+      }
+
+      // Zombies
+      for (const z of state.zombies || []) {
+        ctx.fillStyle = z.color;
+        ctx.fillRect(z.x, z.y, z.w, z.h);
+        // Eyes
+        ctx.fillStyle = '#0d1117';
+        ctx.fillRect(z.x + 5, z.y + 10, 5, 5);
+        // HP bar
+        ctx.fillStyle = '#21262d';
+        ctx.fillRect(z.x, z.y - 8, z.w, 4);
+        ctx.fillStyle = '#f85149';
+        ctx.fillRect(z.x, z.y - 8, z.w * Math.max(0, z.hp / z.maxHp), 4);
+      }
+
+      // Bullets
+      for (const b of state.bullets || []) {
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Grenades
+      for (const g of state.grenades || []) {
+        ctx.fillStyle = '#ff7b72';
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Particles
+      for (const p of state.particles || []) {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 4, 4);
+      }
+
+      // Floating texts
+      ctx.font = 'bold 13px Segoe UI';
+      for (const t of state.texts || []) {
+        ctx.fillStyle = t.color;
+        ctx.fillText(t.str, t.x, t.y);
+      }
+
+      ctx.restore();
+    }
+
+    function loop(now) {
+      update(now);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    startBtn.onclick = resetGame;
+    resetGame();
+    state.running = false;
+    overlay.classList.remove('hidden');
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
